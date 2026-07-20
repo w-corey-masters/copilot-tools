@@ -10,12 +10,13 @@ BeforeAll {
         param(
             [Parameter(Mandatory)][string] $Directory,
             [string] $FileName = 'page.md',
+            [string] $Name = 'database-overview',
             [string] $Title = 'Database Overview',
             [string] $Description = 'Explains the database architecture.',
             [string] $Body = "# Database`n`nBody text."
         )
 
-        $content = "---`ntitle: $Title`ndescription: $Description`n---`n$Body"
+        $content = "---`nname: $Name`ntitle: $Title`ndescription: $Description`n---`n$Body"
         [System.IO.File]::WriteAllText(
             (Join-Path $Directory $FileName),
             $content,
@@ -79,11 +80,12 @@ BeforeAll {
 }
 
 Describe 'ResourceToolMcpServer page parsing' {
-    It 'parses the two supported fields and returns only the Markdown body' {
+    It 'parses the three supported fields and returns only the Markdown body' {
         Write-TestPage -Directory $TestDrive
 
         $page = Read-ResourceToolPage -Path (Join-Path $TestDrive 'page.md')
 
+        $page.Name | Should -Be 'database-overview'
         $page.Title | Should -Be 'Database Overview'
         $page.Description | Should -Be 'Explains the database architecture.'
         $page.Body | Should -Be "# Database`n`nBody text."
@@ -92,6 +94,7 @@ Describe 'ResourceToolMcpServer page parsing' {
     It 'supports single-quoted and JSON-style double-quoted scalar values' {
         $content = @'
 ---
+name: database-overview
 title: 'Database: Overview'
 description: "Explains database\u0020architecture."
 ---
@@ -105,8 +108,9 @@ Body
         $page.Description | Should -Be 'Explains database architecture.'
     }
 
-    It 'normalizes titles into lowercase MCP-safe tool names' {
-        ConvertTo-ResourceToolName -Title 'Database & Storage / FAQ' | Should -Be 'database-storage-faq'
+    It 'accepts a statically defined MCP-safe tool name' {
+        { Test-ResourceToolName -Name 'database-storage-faq' -FilePath 'page.md' } |
+            Should -Not -Throw
     }
 
     It 'rejects a file without frontmatter delimiters' {
@@ -117,7 +121,7 @@ Body
     }
 
     It 'rejects an unknown frontmatter field' {
-        $content = "---`ntitle: Page`ndescription: Description`nowner: Team`n---`nBody"
+        $content = "---`nname: page`ntitle: Page`ndescription: Description`nowner: Team`n---`nBody"
         Set-Content -LiteralPath (Join-Path $TestDrive 'bad.md') -Value $content -NoNewline
 
         { Read-ResourceToolPage -Path (Join-Path $TestDrive 'bad.md') } |
@@ -125,23 +129,32 @@ Body
     }
 
     It 'rejects duplicate frontmatter fields' {
-        $content = "---`ntitle: Page`ntitle: Other`ndescription: Description`n---`nBody"
+        $content = "---`nname: page`ntitle: Page`ntitle: Other`ndescription: Description`n---`nBody"
         Set-Content -LiteralPath (Join-Path $TestDrive 'bad.md') -Value $content -NoNewline
 
         { Read-ResourceToolPage -Path (Join-Path $TestDrive 'bad.md') } |
             Should -Throw "*Duplicate frontmatter field 'title'*"
     }
 
-    It 'rejects missing required frontmatter fields' {
-        $content = "---`ntitle: Page`n---`nBody"
-        Set-Content -LiteralPath (Join-Path $TestDrive 'bad.md') -Value $content -NoNewline
+    It 'rejects missing required frontmatter fields' -TestCases @(
+        @{
+            Content = "---`ntitle: Page`ndescription: Description`n---`nBody"
+            Field = 'name'
+        }
+        @{
+            Content = "---`nname: page`ntitle: Page`n---`nBody"
+            Field = 'description'
+        }
+    ) {
+        param($Content, $Field)
+        Set-Content -LiteralPath (Join-Path $TestDrive 'bad.md') -Value $Content -NoNewline
 
         { Read-ResourceToolPage -Path (Join-Path $TestDrive 'bad.md') } |
-            Should -Throw "*Missing frontmatter field 'description'*"
+            Should -Throw "*Missing frontmatter field '$Field'*"
     }
 
     It 'rejects empty frontmatter values' {
-        $content = "---`ntitle:`ndescription: Description`n---`nBody"
+        $content = "---`nname: page`ntitle:`ndescription: Description`n---`nBody"
         Set-Content -LiteralPath (Join-Path $TestDrive 'bad.md') -Value $content -NoNewline
 
         { Read-ResourceToolPage -Path (Join-Path $TestDrive 'bad.md') } |
@@ -149,7 +162,7 @@ Body
     }
 
     It 'rejects multiline YAML scalar syntax' {
-        $content = "---`ntitle: Page`ndescription: |`n  Description`n---`nBody"
+        $content = "---`nname: page`ntitle: Page`ndescription: |`n  Description`n---`nBody"
         Set-Content -LiteralPath (Join-Path $TestDrive 'bad.md') -Value $content -NoNewline
 
         { Read-ResourceToolPage -Path (Join-Path $TestDrive 'bad.md') } |
@@ -162,7 +175,7 @@ Body
         @{ Value = 'Description # comment' }
     ) {
         param($Value)
-        $content = "---`ntitle: Page`ndescription: $Value`n---`nBody"
+        $content = "---`nname: page`ntitle: Page`ndescription: $Value`n---`nBody"
         Set-Content -LiteralPath (Join-Path $TestDrive 'bad.md') -Value $content -NoNewline
 
         { Read-ResourceToolPage -Path (Join-Path $TestDrive 'bad.md') } |
@@ -170,15 +183,16 @@ Body
     }
 
     It 'rejects malformed single-quoted values' {
-        $content = "---`ntitle: Page`ndescription: 'it isn't valid'`n---`nBody"
+        $content = "---`nname: page`ntitle: Page`ndescription: 'it isn't valid'`n---`nBody"
         Set-Content -LiteralPath (Join-Path $TestDrive 'bad.md') -Value $content -NoNewline
 
         { Read-ResourceToolPage -Path (Join-Path $TestDrive 'bad.md') } |
             Should -Throw '*invalid single-quoted value*'
     }
 
-    It 'rejects titles that cannot produce a tool name' {
-        { ConvertTo-ResourceToolName -Title '💡' } | Should -Throw '*does not produce a valid MCP tool name*'
+    It 'rejects names that are not already valid MCP tool names' {
+        { Test-ResourceToolName -Name 'Database FAQ' -FilePath 'page.md' } |
+            Should -Throw "*invalid MCP tool name 'Database FAQ'*"
     }
 }
 
@@ -196,6 +210,15 @@ Describe 'ResourceToolMcpServer directory validation' {
         $state.Tools.Count | Should -Be 1
         $state.Tools.Contains('database-overview') | Should -BeTrue
         $state.ServerInfo.name | Should -Be 'ResourceToolMcpServer'
+    }
+
+    It 'uses the explicit name independently of the filename and title' {
+        Write-TestPage -Directory $casePath -FileName 'renamed-page.md' -Name 'stable-tool-name' -Title 'New Display Title'
+
+        $state = Import-ResourceToolPages -Path $casePath
+
+        $state.Tools.Contains('stable-tool-name') | Should -BeTrue
+        $state.Tools['stable-tool-name'].title | Should -Be 'New Display Title'
     }
 
     It 'rejects an empty directory' {
@@ -221,11 +244,11 @@ Describe 'ResourceToolMcpServer directory validation' {
         { Import-ResourceToolPages -Path $casePath } | Should -Throw "*Duplicate page title 'DATABASE'*"
     }
 
-    It 'rejects titles that normalize to the same tool name' {
-        Write-TestPage -Directory $casePath -FileName 'one.md' -Title 'Database FAQ'
-        Write-TestPage -Directory $casePath -FileName 'two.md' -Title 'Database-FAQ'
+    It 'rejects duplicate explicit tool names' {
+        Write-TestPage -Directory $casePath -FileName 'one.md' -Name 'database-faq' -Title 'Database FAQ'
+        Write-TestPage -Directory $casePath -FileName 'two.md' -Name 'database-faq' -Title 'Other title'
 
-        { Import-ResourceToolPages -Path $casePath } | Should -Throw "*duplicate MCP tool name 'database-faq'*"
+        { Import-ResourceToolPages -Path $casePath } | Should -Throw "*Duplicate MCP tool name 'database-faq'*"
     }
 }
 
