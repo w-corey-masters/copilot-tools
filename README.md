@@ -13,10 +13,11 @@ The server itself has no module or package dependencies.
 
 ## Page format
 
-Every page must begin with frontmatter containing **only** `title` and `description`:
+Every page must begin with frontmatter containing **only** `name`, `title`, and `description`:
 
 ```markdown
 ---
+name: database-architecture
 title: Database Architecture
 description: Explains the database architecture and its major components.
 ---
@@ -27,26 +28,22 @@ This content is returned when the tool is called.
 
 The frontmatter format is intentionally narrower than full YAML:
 
-- Both fields are required exactly once.
+- All three fields are required exactly once.
 - Field names are case-insensitive.
 - Values must be non-empty, single-line scalars.
 - Plain values, `'single-quoted values'`, and JSON-compatible `"double-quoted values"` are accepted.
 - Blank lines, comments, additional fields, collections, and multiline `|` or `>` values are rejected.
+- Names must match `^[a-z0-9_.-]{1,128}$`.
 - Titles must be unique, ignoring case.
+- Names must be unique, ignoring case.
 
-The title becomes the tool's display title. The description becomes its MCP tool description. The tool call returns only the Markdown after the closing `---`.
+The name is the stable machine-readable identifier used by tool calls and references from skills or agents. The title becomes the tool's display title. The description becomes its MCP tool description. The tool call returns only the Markdown after the closing `---`.
 
 ## Tool names
 
-Machine-readable tool names are generated from titles:
+Machine-readable tool names are declared explicitly in frontmatter rather than derived from filenames or titles. Treat each name as a public API: changing a filename or display title does not affect references, while changing `name` is a breaking change.
 
-1. Convert the title to lowercase.
-2. Replace runs of characters outside `a-z`, `0-9`, `_`, `.`, and `-` with `-`.
-3. Trim leading and trailing `.`, `_`, and `-`.
-
-For example, `Database & Storage FAQ` becomes `database-storage-faq`.
-
-Startup fails if a title produces an empty or overlong name, or if two titles produce the same normalized name.
+Startup fails if a name is invalid or duplicated.
 
 ## Directory validation
 
@@ -56,7 +53,7 @@ The supplied pages directory is validated completely before the server reads std
 - It contains a subdirectory, non-Markdown file, symbolic link, junction, or other reparse point.
 - Any page has invalid frontmatter.
 - Titles are duplicated case-insensitively.
-- Normalized tool names collide.
+- Tool names are duplicated case-insensitively.
 
 Validation errors identify the offending path and are written to stderr. Protocol messages are the only output written to stdout.
 

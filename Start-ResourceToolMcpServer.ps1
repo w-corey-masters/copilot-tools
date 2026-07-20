@@ -6,7 +6,7 @@
 .DESCRIPTION
     ResourceToolMcpServer turns each Markdown file in a flat directory into a
     no-argument MCP tool. Each file must contain strict frontmatter with exactly
-    a title and description. Tool calls return the Markdown body without the
+    a name, title, and description. Tool calls return the Markdown body without the
     frontmatter.
 
 .PARAMETER PagesPath
@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 
 $script:DefaultProtocolVersion = '2025-11-25'
 $script:ServerName = 'ResourceToolMcpServer'
-$script:ServerVersion = '1.0.0'
+$script:ServerVersion = '2.0.0'
 $script:ToolNameRegex = '^[a-z0-9_.-]{1,128}$'
 
 function Write-ResourceToolLog
@@ -101,25 +101,17 @@ function ConvertFrom-ResourceToolScalar
     return $trimmed
 }
 
-function ConvertTo-ResourceToolName
+function Test-ResourceToolName
 {
-    param([Parameter(Mandatory)][string] $Title)
+    param(
+        [Parameter(Mandatory)][string] $Name,
+        [Parameter(Mandatory)][string] $FilePath
+    )
 
-    $name = $Title.ToLowerInvariant()
-    $name = [regex]::Replace($name, '[^a-z0-9_.-]+', '-')
-    $name = $name.Trim('.', '-', '_')
-
-    if ([string]::IsNullOrWhiteSpace($name))
+    if ($Name -notmatch $script:ToolNameRegex)
     {
-        throw "Title '$Title' does not produce a valid MCP tool name."
+        throw "Frontmatter field 'name' has invalid MCP tool name '$Name' in '$FilePath'. Names must match $($script:ToolNameRegex)."
     }
-
-    if ($name.Length -gt 128 -or $name -notmatch $script:ToolNameRegex)
-    {
-        throw "Title '$Title' produces invalid MCP tool name '$name'. Names must match $($script:ToolNameRegex)."
-    }
-
-    return $name
 }
 
 function Read-ResourceToolPage
@@ -144,7 +136,7 @@ function Read-ResourceToolPage
     {
         if ([string]::IsNullOrWhiteSpace($line))
         {
-            throw "Frontmatter in '$Path' must contain only the title and description field lines."
+            throw "Frontmatter in '$Path' must contain only the name, title, and description field lines."
         }
 
         $fieldMatch = [regex]::Match($line, '^(?<name>[A-Za-z][A-Za-z0-9_-]*)\s*:\s*(?<value>.*)$')
@@ -154,9 +146,9 @@ function Read-ResourceToolPage
         }
 
         $fieldName = $fieldMatch.Groups['name'].Value.ToLowerInvariant()
-        if ($fieldName -notin @('title', 'description'))
+        if ($fieldName -notin @('name', 'title', 'description'))
         {
-            throw "Unsupported frontmatter field '$fieldName' in '$Path'. Only title and description are allowed."
+            throw "Unsupported frontmatter field '$fieldName' in '$Path'. Only name, title, and description are allowed."
         }
 
         if ($fields.ContainsKey($fieldName))
@@ -170,7 +162,7 @@ function Read-ResourceToolPage
             -FilePath $Path
     }
 
-    foreach ($requiredField in @('title', 'description'))
+    foreach ($requiredField in @('name', 'title', 'description'))
     {
         if (-not $fields.ContainsKey($requiredField))
         {
@@ -178,7 +170,10 @@ function Read-ResourceToolPage
         }
     }
 
+    Test-ResourceToolName -Name $fields.name -FilePath $Path
+
     return @{
+        Name        = $fields.name
         Title       = $fields.title
         Description = $fields.description
         Body        = $match.Groups['body'].Value
@@ -235,14 +230,13 @@ function Import-ResourceToolPages
             throw "Duplicate page title '$($page.Title)' in '$($entry.FullName)'."
         }
 
-        $toolName = ConvertTo-ResourceToolName -Title $page.Title
-        if (-not $seenNames.Add($toolName))
+        if (-not $seenNames.Add($page.Name))
         {
-            throw "Page title '$($page.Title)' produces duplicate MCP tool name '$toolName' in '$($entry.FullName)'."
+            throw "Duplicate MCP tool name '$($page.Name)' in '$($entry.FullName)'."
         }
 
-        $tools[$toolName] = @{
-            name        = $toolName
+        $tools[$page.Name] = @{
+            name        = $page.Name
             title       = $page.Title
             description = $page.Description
             body        = $page.Body
